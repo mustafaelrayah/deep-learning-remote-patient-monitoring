@@ -1,0 +1,140 @@
+Dataset/
+├── data/
+│   ├── raw/
+│   │   ├── mimic4/
+│   │   │   └── mimic-iv-3.1/                                      [R]
+│   │   │       ├── icu/
+│   │   │       │   ├── icustays.csv.gz                            [R]
+│   │   │       │   ├── d_items.csv.gz                             [R]
+│   │   │       │   └── chartevents.csv.gz                         [R]
+│   │   │       └── hosp/
+│   │   │           ├── admissions.csv.gz                          [R]
+│   │   │           ├── patients.csv.gz                            [R]
+│   │   │           ├── diagnoses_icd.csv.gz                       [R]
+│   │   │           ├── d_labitems.csv.gz                          [R]
+│   │   │           └── labevents.csv.gz                           [R]
+│   │   └── pamap2/                                                [R]
+│   │       ├── Protocol/
+│   │       │   └── *.dat                                          [R]
+│   │       └── Optional/
+│   │           └── *.dat                                          [R]
+│   │
+│   ├── interim/
+│   │   ├── mimic_cohort_stays.parquet                             [G]
+│   │   ├── itemid_candidates_vitals.xlsx                          [G]
+│   │   ├── itemid_candidates_labs.xlsx                            [G]
+│   │   ├── chartevents_vitals_24h.parquet                         [G]
+│   │   └── labevents_labs_24h.parquet                             [G]
+│   │
+│   └── processed/
+│       ├── itemids_vitals.json                                    [M]
+│       ├── itemids_labs.json                                      [M]
+│       │
+│       ├── X_5min_24h_values.npz                                  [G]
+│       ├── X_5min_24h_meta.json                                   [G]
+│       ├── Y_risk_5min_multiH.npz                                 [G]
+│       ├── Y_risk_5min_multiH_meta.json                           [G]
+│       ├── splits_patient_level.json                              [G]
+│       ├── X_5min_24h_norm_values.npz                             [G]
+│       ├── X_5min_24h_norm_meta.json                              [G]
+│       ├── normalization_params.json                              [G]
+│       │
+│       ├── X_pamap2_chest_5min_sessions.npz                       [G]
+│       ├── X_pamap2_chest_5min_sessions_meta.json                 [G]
+│       ├── X_mimic_shared_5min_values.npz                         [G]
+│       ├── X_pamap2_shared_5min_sessions.npz                      [G]
+│       ├── shared_feature_meta.json                               [G]
+│       ├── shared_feature_norm_meta.json                          [R]
+│       │
+│       └── results/
+│           ├── model_comparison.csv                               [G]
+│           ├── model_comparison.json                              [G]
+│           ├── calibration_metrics_cnn_transformer.csv            [G]
+│           ├── calibration_bins_cnn_transformer.csv               [G]
+│           ├── temperature_scaling_params.json                    [G]
+│           ├── calibration_metrics_cnn_transformer_temp_scaled.csv [G]
+│           ├── threshold_analysis_cnn_transformer.csv             [G]
+│           ├── threshold_analysis_cnn_transformer.json            [G]
+│           ├── decision_curve_cnn_transformer.csv                 [G]
+│           │
+│           ├── mimic_shared_baseline_history.json                 [G]
+│           ├── mimic_shared_transfer_history.json                 [G]
+│           ├── shared_model_comparison.json                       [G]
+│           ├── shared_model_comparison.csv                        [G]
+│           ├── shared_model_comparison_thesis_table.csv           [G]
+│           ├── shared_model_comparison_thesis_table.xlsx          [G]
+│           ├── shared_model_comparison_thesis_table.md            [G]
+│           ├── shared_model_comparison_thesis_table.tex           [G]
+│           ├── mimic_shared_transfer_val_probs.npz                [G]
+│           └── rpm_thresholds_pamap2.json                         [G]
+│
+├── models/
+│   ├── bilstm/
+│   │   └── bilstm_best.pt                                         [G]
+│   ├── cnn_transformer/
+│   │   └── cnn_transformer_best.pt                                [G]
+│
+├── figures/
+│   ├── pr_curves_cnn_transformer.png                              [G]
+│   ├── calibration_reliability_cnn_transformer.png                [G]
+│   ├── model_comparison_auprc.png                                 [G]
+│   └── decision_curve_cnn_transformer.png                         [G]
+│
+└── src/
+    ├── features/
+    │   ├── 01_Build_cohort.py
+    │   ├── 02_itemid_candidates.py
+    │   ├── 03_Extract_events_duckdb.py
+    │   ├── 04_bin_5min_build_X.py
+    │   ├── 05_build_risk_labels.py
+    │   ├── 06_make_splits.py
+    │   ├── 06_5_normalize_mimic_tensor.py
+    │   ├── 07.0_train_bilstm_multihorizon.py
+    │   ├── 07.1_E_evaluate_model.py
+    │   ├── 08.0_train_cnn_transformer_multihorizon.py
+    │   ├── 08.1_E_evaluate_cnn_transformer.py
+    │   ├── 09.0_E_model_comparison_table.py
+    │   ├── 09.1_E_calibration_cnn_transformer.py
+    │   ├── 09.2_E_temperature_scaling.py
+    │   ├── 10_E_risk_threshold_analysis.py
+    │   ├── 11_generate_publication_figures.py
+    │   ├── 12_decision_curve_analysis.py
+    │   ├── 20_build_pamap2_stream_features.py
+    │
+    ├── api/
+    │   ├── mimic_api.py / mimic_shared_api.py
+    │   │   ├── requires: data/processed/X_5min_24h_meta.json      [R]
+    │   │   ├── requires: data/processed/normalization_params.json [R]
+    │   │   ├── requires: models/cnn_transformer/cnn_transformer_best.pt [R]
+    │   │   └── optional : data/processed/results/temperature_scaling_params.json [R]
+    │   │
+    │
+    └── test/
+        ├── prepare_mimic_api_test_payload.py
+        ├── generate_synthetic_data.py
+        ├── generate_synthetic_tachycardia_episodes.py
+
+Flow view 
+
+MIMIC raw
+  -> 01 cohort
+  -> 02 itemid candidates
+  -> manual itemid JSONs
+  -> 03 events extraction
+  -> 04 5-min tensor
+  -> 05 risk labels
+  -> 06 splits
+  -> 06_5 normalization
+  -> 07 / 08 models
+  -> 09 / 10 / 11 / 12 /13 evaluation, calibration, figures
+
+PAMAP2 raw
+  -> 20 PAMAP2 stream features
+
+
+Dependencies : 
+Python version 3.10-3.12
+
+pip install numpy pandas scikit-learn duckdb tqdm matplotlib openpyxl
+pip install torch --index-url https://download.pytorch.org/whl/cu121
+

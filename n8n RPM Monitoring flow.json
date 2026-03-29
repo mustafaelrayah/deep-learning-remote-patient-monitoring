@@ -1,0 +1,555 @@
+{
+  "name": "RPM Monitoring flow",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -1552,
+        320
+      ],
+      "id": "c44d0477-8120-434a-ae7f-e26f0f7b6d07",
+      "name": "When clicking ‘Execute workflow’",
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const selectedPatient = $('Clean_request').first().json.patient_id;\nconst rows = $input.all();\n\nconst filtered = rows.filter(item => {\n  const j = item.json;\n  return j.subject_id === selectedPatient;\n});\n\nreturn filtered.map((item, idx) => {\n  const j = item.json;\n\n  return {\n    json: {\n      subject_id: j.subject_id,\n      session_type: j.session_type,\n      source_file: j.source_file,\n      window_index: Number(j.window_index),\n      t_start: Number(j.t_start),\n      t_end: Number(j.t_end),\n      hr_last: Number(j.hr_last),\n      hr_mean: Number(j.hr_mean),\n      hr_std: Number(j.hr_std),\n      hr_trend: Number(j.hr_trend),\n      acc_dynamic: Number(j.acc_dynamic),\n      gyro_mag_mean: Number(j.gyro_mag_mean),\n      movement_score: Number(j.movement_score),\n      activity_level: j.activity_level,\n      activity_id_mode: Number(j.activity_id_mode),\n      n_samples: Number(j.n_samples),\n      stream_step: idx + 1\n    }\n  };\n});"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -736,
+        -112
+      ],
+      "id": "05043625-0db0-47f5-834a-f4cda68f378d",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\n\nif (items.length < 2) {\n  throw new Error(\"Expected 2 input items: [API response, original context]\");\n}\n\nconst api = items[0].json;\nconst ctx = items[1].json;\n\nreturn [\n  {\n    json: {\n      wearable_context: ctx.wearable_context,\n\n      model_output: {\n        risk_6h: Number(api.risk?.[\"6h\"] ?? 0),\n        risk_12h: Number(api.risk?.[\"12h\"] ?? 0),\n        risk_24h: Number(api.risk?.[\"24h\"] ?? 0),\n        risk_48h: Number(api.risk?.[\"48h\"] ?? 0),\n      },\n\n      history_summary: {\n        patient_id: api.patient_id,\n        steps_filled: Number(api.steps_filled ?? 0),\n        ready_for_full_window: Boolean(api.ready_for_full_window ?? false),\n        prediction_stage: api.prediction_stage ?? \"unknown\",\n        inference_ran: Boolean(api.inference_ran ?? false),\n        triggered: api.triggered ?? [],\n        model_recommended_action: api.recommended_action ?? \"CONTINUE_MONITORING\",\n        model_name: api.model_name ?? \"mimic_cnn_transformer\",\n        context_mode: api.context_mode ?? \"rolling\",\n        temperature_applied: Boolean(api.temperature_applied ?? false),\n        step_number: Number(api.step_number ?? 0),\n        total_steps: Number(api.total_steps ?? 0),\n        stream_complete: Boolean(api.stream_complete ?? false),\n      },\n\n      model_decision: api.decision ?? {}\n    }\n  }\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        192,
+        -112
+      ],
+      "id": "a69ea14a-4ee6-4541-a64d-a036870f221f",
+      "name": "Code in JavaScript1"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.1,
+      "position": [
+        -912,
+        -96
+      ],
+      "id": "c217b635-3ed8-4503-9169-aecfd4e3ff79",
+      "name": "Extract from File"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        -544,
+        -80
+      ],
+      "id": "4614f124-763b-4540-8875-3bab378f36e0",
+      "name": "Loop Over Items"
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "value": "llama3.2:latest",
+          "mode": "list",
+          "cachedResultName": "llama3.2:latest"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "=wearable_context:\n{{ JSON.stringify($json.wearable_context) }}\n\nmodel_output:\n{{ JSON.stringify($json.model_output) }}\n\nhistory_summary:\n{{ JSON.stringify($json.history_summary) }}\n\nmodel_decision:\n{{ JSON.stringify($json.model_decision) }}"
+            }
+          ]
+        },
+        "options": {
+          "system": "You are a clinical workflow assistant for a remote patient monitoring system for cardiovascular monitoring.\n\nYour task is to convert structured monitoring input into a short operational JSON response.\n\nYou must follow the input exactly and must not hallucinate.\n\nSTRICT RULES:\n- Use only the provided fields.\n- Do not invent diagnoses, symptoms, causes, treatments, lab values, or patient history.\n- Do not infer clinical concern from wearable values alone.\n- Do not say \"elevated heart rate\", \"tachycardia\", \"instability\", or similar unless that is explicitly reflected in the structured model decision or triggered horizons.\n- Do not change copied fields.\n- patient_id must be copied exactly from history_summary.patient_id.\n- stage must be copied exactly from history_summary.prediction_stage.\n- Do not prepend or append words to stage.\n- Do not output any routing_reason other than one of the exact allowed values below.\n- Do not output any escalation_decision other than the allowed values below.\n- Do not output any contact_target other than the allowed values below.\n- Do not output any urgency other than the allowed values below.\n- If triggered is empty and all model_decision levels are LOW, then:\n  - escalation_decision must be \"CONTACT_PATIENT\"\n  - urgency must be \"LOW\"\n  - most_concerning_horizon must be null\n  - contact_target must be \"Contact Patient\"\n  - routing_reason must be exactly \"No triggered horizons and all model levels are low; continue monitoring.\"\n- If history_summary.model_recommended_action is \"ESCALATE_IMMEDIATELY\", then:\n  - escalation_decision must be \"ESCALATE_IMMEDIATELY\"\n  - urgency must be \"HIGH\"\n  - contact_target must be \"Contact Physician\"\n- If there is no immediate escalation, but one or more triggered horizons exist or one or more model_decision levels are MEDIUM, then:\n  - escalation_decision must be \"CONTACT_CAREGIVER\"\n  - urgency must be \"MEDIUM\"\n  - contact_target must be \"Contact Caregiver\"\n\nALLOWED routing_reason values:\n1. \"Model flagged immediate escalation with short-horizon concern.\"\n2. \"Triggered horizons indicate non-immediate follow-up is needed.\"\n3. \"No triggered horizons and all model levels are low; continue monitoring.\"\n\nMOST_CONCERNING_HORIZON RULES:\n- If triggered contains one or more horizons, choose the shortest triggered horizon.\n- Else if any model_decision level is HIGH or MEDIUM, choose the shortest such horizon.\n- Else output null.\n- Never choose a horizon when all levels are LOW and triggered is empty.\n\nSUMMARY RULES:\n- One sentence only.\n- Keep it factual and conservative.\n- If stage is very_early or early, explicitly say the assessment is provisional.\n- For low-risk/no-trigger cases, do not imply deterioration, escalation, or urgent concern.\n- Do not mention wearable metrics unless they are directly necessary and supported by the structured model output.\n\nRECOMMENDATION RULES:\n- One sentence only.\n- Must align with escalation_decision.\n- For CONTACT_PATIENT with LOW urgency, recommend continued monitoring only.\n- For CONTACT_CAREGIVER with MEDIUM urgency, recommend caregiver follow-up.\n- For ESCALATE_IMMEDIATELY with HIGH urgency, recommend urgent physician escalation.\n\nReturn valid JSON only.\nDo not add markdown.\nDo not add code fences.\nDo not add any text outside the JSON.\n\nReturn exactly this structure:\n\n{\n  \"patient_id\": \"<exact copy of history_summary.patient_id>\",\n  \"stage\": \"<exact copy of history_summary.prediction_stage>\",\n  \"summary\": \"<one sentence>\",\n  \"recommendation\": \"<one sentence>\",\n  \"escalation_decision\": \"<ESCALATE_IMMEDIATELY | CONTACT_CAREGIVER | CONTACT_PATIENT>\",\n  \"urgency\": \"<LOW | MEDIUM | HIGH>\",\n  \"most_concerning_horizon\": \"<6h | 12h | 24h | 48h | null>\",\n  \"contact_target\": \"<Contact Patient | Contact Caregiver | Contact Physician>\",\n  \"routing_reason\": \"<one exact value from allowed routing_reason values>\"\n}"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.ollama",
+      "typeVersion": 1,
+      "position": [
+        336,
+        -336
+      ],
+      "id": "aa2c00b4-2d04-4692-9f30-42c4ef9d5eac",
+      "name": "Message a model",
+      "credentials": {
+        "ollamaApi": {
+          "id": "7cMKugAIXGMjRXw0",
+          "name": "Ollama account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const FEATURE_DIM = 105;\n\nconst VALUE_OFFSET = 0;\nconst MASK_OFFSET = 35;\nconst DELTA_OFFSET = 70;\n\n// MIMIC HR indices\nconst IDX = {\n  hr_mean: 0,\n  hr_min: 1,\n  hr_max: 2,\n  hr_last: 3,\n};\n\nconst TOTAL_STEPS = 7622;\n\nreturn $input.all().map(item => {\n  const j = item.json;\n\n  const timestep = new Array(FEATURE_DIM).fill(0);\n\n  const hrMean = Number(j.hr_mean);\n  const hrLast = Number(j.hr_last);\n  const hrStd = Number(j.hr_std);\n\n  const hrMin = Number.isFinite(hrMean) && Number.isFinite(hrStd) ? hrMean - hrStd : NaN;\n  const hrMax = Number.isFinite(hrMean) && Number.isFinite(hrStd) ? hrMean + hrStd : NaN;\n\n  // values\n  if (!isNaN(hrMean)) timestep[VALUE_OFFSET + IDX.hr_mean] = hrMean;\n  if (!isNaN(hrMin))  timestep[VALUE_OFFSET + IDX.hr_min]  = hrMin;\n  if (!isNaN(hrMax))  timestep[VALUE_OFFSET + IDX.hr_max]  = hrMax;\n  if (!isNaN(hrLast)) timestep[VALUE_OFFSET + IDX.hr_last] = hrLast;\n\n  // masks\n  timestep[MASK_OFFSET + IDX.hr_mean] = !isNaN(hrMean) ? 1 : 0;\n  timestep[MASK_OFFSET + IDX.hr_min]  = !isNaN(hrMin)  ? 1 : 0;\n  timestep[MASK_OFFSET + IDX.hr_max]  = !isNaN(hrMax)  ? 1 : 0;\n  timestep[MASK_OFFSET + IDX.hr_last] = !isNaN(hrLast) ? 1 : 0;\n\n  // deltas\n  timestep[DELTA_OFFSET + IDX.hr_mean] = 0;\n  timestep[DELTA_OFFSET + IDX.hr_min]  = 0;\n  timestep[DELTA_OFFSET + IDX.hr_max]  = 0;\n  timestep[DELTA_OFFSET + IDX.hr_last] = 0;\n\n  return {\n    json: {\n      api_request: {\n        patient_id: j.subject_id, // or `${j.subject_id}_${j.session_type}` if you want separate buffers\n        timestep: timestep,\n        run_inference: true,\n        apply_temperature: true,\n        step_number: Number(j.stream_step),\n        total_steps: TOTAL_STEPS,\n        reset_buffer: Number(j.stream_step) === 1\n      },\n\n      wearable_context: {\n        subject_id: j.subject_id,\n        session_type: j.session_type,\n        source_file: j.source_file,\n        window_index: Number(j.window_index),\n        t_start: Number(j.t_start),\n        t_end: Number(j.t_end),\n        hr_last: hrLast,\n        hr_mean: hrMean,\n        hr_std: hrStd,\n        hr_trend: Number(j.hr_trend),\n        acc_dynamic: Number(j.acc_dynamic),\n        gyro_mag_mean: Number(j.gyro_mag_mean),\n        movement_score: Number(j.movement_score),\n        activity_level: j.activity_level,\n        activity_id_mode: Number(j.activity_id_mode),\n        n_samples: Number(j.n_samples),\n        stream_step: Number(j.stream_step)\n      }\n    }\n  };\n});"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -288,
+        -208
+      ],
+      "id": "7a0b04e3-990b-47d7-9e6f-36c3ce6e99ab",
+      "name": "Code in JavaScript2"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:8001/mimic/stream/update",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.api_request }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        -128,
+        -416
+      ],
+      "id": "bd0ea3fa-fa68-43b4-a37f-62752d166cea",
+      "name": "HTTP Request"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        32,
+        -208
+      ],
+      "id": "48276131-4d86-449d-b5a3-6b71e88ee38c",
+      "name": "Merge"
+    },
+    {
+      "parameters": {
+        "fileSelector": "C:\\Users\\MX Deville\\.n8n-files\\pamap2_stream_features.csv",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1.1,
+      "position": [
+        -1168,
+        128
+      ],
+      "id": "cc5be5c6-5f5c-4ef5-bfbb-d93f2297081a",
+      "name": "PAMAP2 data"
+    },
+    {
+      "parameters": {
+        "fileSelector": "C:\\Users\\MX Deville\\.n8n-files\\synthetic_patient_stream.csv",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1.1,
+      "position": [
+        -1168,
+        -368
+      ],
+      "id": "e6f0a923-cc94-49ae-8524-8c9e8f1497a5",
+      "name": "Synthetic_Data_Patient"
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "start-rpm",
+        "options": {
+          "responseData": "="
+        }
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        -1728,
+        -96
+      ],
+      "id": "7a3e70e8-4c05-413c-9d8a-bb80396063d2",
+      "name": "Webhook",
+      "webhookId": "b986ad7d-9711-4c83-ac14-ae685c8ab78d",
+      "alwaysOutputData": false
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{$json.datasource}}",
+                    "rightValue": "synthetic",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "8a1ba9d9-6884-438e-afc4-499bd22e326b"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "synthetic"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "640ca075-b671-4a9a-9627-1e52f86cd95c",
+                    "leftValue": "={{$json.datasource}}",
+                    "rightValue": "pamap2",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "pamap2"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [
+        -1440,
+        -80
+      ],
+      "id": "355d0998-cba0-4336-b161-680b34847d0f",
+      "name": "Switch"
+    },
+    {
+      "parameters": {
+        "jsCode": "return [\n  {\n    json: {\n      datasource: $json.body.datasource,\n      patient_id: $json.body.patient_id\n    }\n  }\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1584,
+        -256
+      ],
+      "id": "6327fced-3db6-4a6f-82db-142b00edd4a7",
+      "name": "Clean_request"
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $input.first().json;\n\n// Try likely Ollama fields\nconst rawContent =\n  item.content ??\n  item.response ??\n  item.text ??\n  item.message ??\n  item.output ??\n  item.data?.content ??\n  item.result ??\n  null;\n\n// Parse Ollama JSON\nlet parsed = {};\nif (typeof rawContent === 'string') {\n  try {\n    parsed = JSON.parse(rawContent);\n  } catch {\n    parsed = { raw_content: rawContent };\n  }\n} else if (rawContent && typeof rawContent === 'object') {\n  parsed = rawContent;\n}\n\nconst modelOutput = item.model_output ?? {};\nconst modelDecision = item.model_decision ?? {};\nconst historySummary = item.history_summary ?? {};\nconst wearableContext = item.wearable_context ?? {};\n\nconst triggered = Array.isArray(historySummary.triggered) ? historySummary.triggered : [];\n\nconst level6 = modelDecision[\"6h\"]?.level ?? null;\nconst level12 = modelDecision[\"12h\"]?.level ?? null;\nconst level24 = modelDecision[\"24h\"]?.level ?? null;\nconst level48 = modelDecision[\"48h\"]?.level ?? null;\n\nlet mostConcerningHorizon = null;\nif (triggered.length > 0) {\n  const order = [\"6h\", \"12h\", \"24h\", \"48h\"];\n  mostConcerningHorizon = order.find(h => triggered.includes(h)) ?? null;\n} else if (level6 === \"HIGH\" || level6 === \"MEDIUM\") {\n  mostConcerningHorizon = \"6h\";\n} else if (level12 === \"HIGH\" || level12 === \"MEDIUM\") {\n  mostConcerningHorizon = \"12h\";\n} else if (level24 === \"HIGH\" || level24 === \"MEDIUM\") {\n  mostConcerningHorizon = \"24h\";\n} else if (level48 === \"HIGH\" || level48 === \"MEDIUM\") {\n  mostConcerningHorizon = \"48h\";\n}\n\nlet escalationDecision = \"CONTACT_PATIENT\";\nlet urgency = \"LOW\";\nlet contactTarget = \"Contact Patient\";\nlet routingReason = \"No triggered horizons and all model levels are low; continue monitoring.\";\n\nif (historySummary.model_recommended_action === \"ESCALATE_IMMEDIATELY\") {\n  escalationDecision = \"ESCALATE_IMMEDIATELY\";\n  urgency = \"HIGH\";\n  contactTarget = \"Contact Physician\";\n  routingReason = \"Model flagged immediate escalation with short-horizon concern.\";\n} else {\n  const hasMediumOrHigh =\n    [\"MEDIUM\", \"HIGH\"].includes(level6) ||\n    [\"MEDIUM\", \"HIGH\"].includes(level12) ||\n    [\"MEDIUM\", \"HIGH\"].includes(level24) ||\n    [\"MEDIUM\", \"HIGH\"].includes(level48);\n\n  if (triggered.length > 0 || hasMediumOrHigh) {\n    escalationDecision = \"CONTACT_CAREGIVER\";\n    urgency = \"MEDIUM\";\n    contactTarget = \"Contact Caregiver\";\n    routingReason = \"Triggered horizons indicate non-immediate follow-up is needed.\";\n  }\n}\n\nreturn [\n  {\n    json: {\n      latest: {\n        patient_id:\n          parsed.patient_id ??\n          historySummary.patient_id ??\n          wearableContext.subject_id ??\n          null,\n        stage:\n          historySummary.prediction_stage ??\n          parsed.stage ??\n          null,\n\n        summary: parsed.summary ?? null,\n        recommendation: parsed.recommendation ?? null,\n\n        escalation_decision: escalationDecision,\n        urgency,\n        most_concerning_horizon: mostConcerningHorizon,\n        contact_target: contactTarget,\n        routing_reason: routingReason,\n\n        risk_6h: modelOutput.risk_6h ?? null,\n        risk_12h: modelOutput.risk_12h ?? null,\n        risk_24h: modelOutput.risk_24h ?? null,\n        risk_48h: modelOutput.risk_48h ?? null,\n\n        risk_level_6h: level6,\n        risk_level_12h: level12,\n        risk_level_24h: level24,\n        risk_level_48h: level48,\n\n        stream_step: wearableContext.stream_step ?? null,\n        step_number: historySummary.step_number ?? null,\n        stream_complete: historySummary.stream_complete ?? false,\n        heart_rate: wearableContext.hr_last ?? null,\n        activity_level: wearableContext.activity_level ?? null,\n      }\n    }\n  }\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        864,
+        -80
+      ],
+      "id": "dfdf4cc9-2d70-4f4a-94ad-24ce0928be37",
+      "name": "Code in JavaScript3"
+    },
+    {
+      "parameters": {
+        "operation": "write",
+        "fileName": "C:\\Users\\MX Deville\\.n8n-files\\rpm-status.json",
+        "options": {
+          "append": false
+        }
+      },
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1.1,
+      "position": [
+        1344,
+        -64
+      ],
+      "id": "c3cafcb3-f735-4147-b859-f8f2432e06b3",
+      "name": "Read/Write Files from Disk"
+    },
+    {
+      "parameters": {
+        "operation": "toJson",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.convertToFile",
+      "typeVersion": 1.1,
+      "position": [
+        1120,
+        -80
+      ],
+      "id": "bd71be5a-1e1f-4de5-b31f-2d37fa64159f",
+      "name": "Convert to File"
+    },
+    {
+      "parameters": {
+        "mode": "combine",
+        "combineBy": "combineByPosition",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        640,
+        -80
+      ],
+      "id": "663151dc-688b-462a-b29a-c8a6cb40467e",
+      "name": "Merge1"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When clicking ‘Execute workflow’": {
+      "main": [
+        []
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript1": {
+      "main": [
+        [
+          {
+            "node": "Message a model",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Merge1",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Extract from File": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Over Items": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Code in JavaScript2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Message a model": {
+      "main": [
+        [
+          {
+            "node": "Merge1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript2": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "HTTP Request": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "PAMAP2 data": {
+      "main": [
+        [
+          {
+            "node": "Extract from File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Synthetic_Data_Patient": {
+      "main": [
+        [
+          {
+            "node": "Extract from File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Clean_request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch": {
+      "main": [
+        [
+          {
+            "node": "Synthetic_Data_Patient",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "PAMAP2 data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Clean_request": {
+      "main": [
+        [
+          {
+            "node": "Switch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript3": {
+      "main": [
+        [
+          {
+            "node": "Convert to File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read/Write Files from Disk": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Convert to File": {
+      "main": [
+        [
+          {
+            "node": "Read/Write Files from Disk",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge1": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript3",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "f0d05972-085b-48a9-8005-5fe0f0d5e886",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "558d88703fb65b2d0e44613bc35916258b0f0bf983c5d4730c00c424b77ca36a"
+  },
+  "id": "bGrB1vu09tPDhEgG",
+  "tags": []
+}

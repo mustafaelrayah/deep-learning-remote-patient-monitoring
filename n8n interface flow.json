@@ -1,0 +1,85 @@
+{
+  "name": "interface flow",
+  "nodes": [
+    {
+      "parameters": {
+        "path": "rpm-status",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "62e0c6a8-988e-4dc1-8dc1-3daa4961ab67",
+      "name": "Webhook",
+      "webhookId": "9c8f37ee-c104-46cb-8c07-2498777d43c7"
+    },
+    {
+      "parameters": {
+        "fileSelector": "C:\\Users\\MX Deville\\.n8n-files\\rpm-status.json",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1.1,
+      "position": [
+        224,
+        0
+      ],
+      "id": "f3eda0fb-db46-49a4-9067-238f177d4314",
+      "name": "Read/Write Files from Disk"
+    },
+    {
+      "parameters": {
+        "operation": "fromJson",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.1,
+      "position": [
+        432,
+        0
+      ],
+      "id": "a2e74c56-fa14-46a0-abc1-efe32354ec86",
+      "name": "Extract from File"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Read/Write Files from Disk",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read/Write Files from Disk": {
+      "main": [
+        [
+          {
+            "node": "Extract from File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "fda2ecd7-96f4-462e-b06a-13818f78fe38",
+  "meta": {
+    "instanceId": "558d88703fb65b2d0e44613bc35916258b0f0bf983c5d4730c00c424b77ca36a"
+  },
+  "id": "bRcOkBEkQAZxH0f2",
+  "tags": []
+}
